@@ -1,0 +1,53 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - prometheus:9090
+
+  - job_name: rabbitmq
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - rabbitmq:15692
+
+  - job_name: rabbitmq-queues
+    metrics_path: /metrics/detailed
+    params:
+      family:
+        - queue_coarse_metrics
+        - queue_consumer_count
+    static_configs:
+      - targets:
+          - rabbitmq:15692
+
+  - job_name: redis
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - redis-exporter:9121
+
+  - job_name: postgres-laravel
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - postgres-exporter-laravel:9187
+
+  - job_name: postgres-inventory
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - postgres-exporter-inventory:9187
+
+  - job_name: laravel
+    metrics_path: /api/metrics
+    scrape_timeout: 30s
+    dns_sd_configs:
+      - names:
+          - laravel
+        type: A
+        port: 8000
+        refresh_interval: 15s
