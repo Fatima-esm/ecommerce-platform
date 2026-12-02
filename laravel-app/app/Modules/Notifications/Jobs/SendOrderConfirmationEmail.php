@@ -21,61 +21,72 @@ class SendOrderConfirmationEmail implements ShouldQueue
     public int $tries = 3;
     public array $backoff = [10, 30, 60];
 
-    public function __construct(public int $orderId)
-    {
+    public function __construct(public int $orderId,public ?string $requestId = null) {
         $this->onConnection('rabbitmq');
         $this->onQueue('emails');
     }
 
     public function handle(EmailDeliveryGuard $guard): void
     {
-        $eventKey = 'confirmation';
-
-        // If another worker has already claimed it, we skip sending the email.
-        if (!$guard->claim($this->orderId, $eventKey)) {
-            Log::info('Confirmation email skipped', [
-                'order_id' => $this->orderId,
-            ]);
-
-            return;
-        }
+        Log::withContext([
+            'request_id' => $this->requestId,
+        ]);
 
         try {
-            $order = Order::with('user')->findOrFail($this->orderId);
+            $eventKey = 'confirmation';
 
-            Mail::to($order->user->email)
-                ->send(new OrderConfirmationMail($order));
+            if (!$guard->claim($this->orderId, $eventKey)) {
+                Log::info('Confirmation email skipped', [
+                    'order_id' => $this->orderId,
+                ]);
 
-            // record the successful delivery
-            $guard->markSent($this->orderId, $eventKey);
+                return;
+            }
 
-            Log::info('Confirmation email sent successfully', [
-                'order_id' => $this->orderId,
-            ]);
+            try {
+                $order = Order::with('user')->findOrFail($this->orderId);
 
-        } catch (Throwable $exception) {
+                Mail::to($order->user->email)
+                    ->send(new OrderConfirmationMail($order));
 
-            $guard->markFailed(
-                $this->orderId,
-                $eventKey,
-                $exception->getMessage()
-            );
+                $guard->markSent($this->orderId, $eventKey);
 
-            throw $exception;
+                Log::info('Confirmation email sent successfully', [
+                    'order_id' => $this->orderId,
+                ]);
+            } catch (Throwable $exception) {
+                $guard->markFailed(
+                    $this->orderId,
+                    $eventKey,
+                    $exception->getMessage()
+                );
+
+                throw $exception;
+            }
+        } finally {
+            Log::withoutContext();
         }
     }
 
     public function failed(Throwable $exception): void
     {
-        app(EmailDeliveryGuard::class)->markFailed(
-            $this->orderId,
-            'confirmation',
-            $exception->getMessage()
-        );
-
-        Log::error('Order confirmation email failed', [
-            'order_id' => $this->orderId,
-            'error' => $exception->getMessage(),
+        Log::withContext([
+            'request_id' => $this->requestId,
         ]);
+
+        try {
+            app(EmailDeliveryGuard::class)->markFailed(
+                $this->orderId,
+                'confirmation',
+                $exception->getMessage()
+            );
+
+            Log::error('Order confirmation email failed', [
+                'order_id' => $this->orderId,
+                'error' => $exception->getMessage(),
+            ]);
+        } finally {
+            Log::withoutContext();
+        }
     }
-    }
+}

@@ -7,6 +7,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use App\Http\Middleware\PrometheusMetricsMiddleware;
 use Illuminate\Http\Request;
+use App\Http\Middleware\AddRequestId;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -20,10 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->statefulApi();
         $middleware->append(SecurityHeaders::class);
         $middleware->redirectGuestsTo(fn () => null);
-        $middleware->alias([
-            'admin' => EnsureUserIsAdmin::class,
-        ]);
+        $middleware->alias(['admin' => EnsureUserIsAdmin::class,]);
         $middleware->append(PrometheusMetricsMiddleware::class);
+        $middleware->append(AddRequestId::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn ($request, $e)  => $request->is('api/*') || $request->expectsJson());

@@ -23,7 +23,8 @@ class SendOrderStatusEmail implements ShouldQueue
 
     public function __construct(
         public int $orderId,
-        public string $newStatus
+        public string $newStatus,
+        public ?string $requestId = null
     ) {
         $this->onConnection('rabbitmq');
         $this->onQueue('emails');
@@ -31,73 +32,85 @@ class SendOrderStatusEmail implements ShouldQueue
 
     public function handle(EmailDeliveryGuard $guard): void
     {
-        $eventKey = 'status:' . $this->newStatus;
-
-        if (!$guard->claim($this->orderId, $eventKey)) {
-            Log::info('Status email skipped', [
-                'order_id' => $this->orderId,
-                'status' => $this->newStatus,
-            ]);
-
-            return;
-        }
+        Log::withContext([
+            'request_id' => $this->requestId,
+        ]);
 
         try {
-            $order = Order::with('user')->findOrFail($this->orderId);
+            $eventKey = 'status:' . $this->newStatus;
 
-            // If the order status has changed since the job was dispatched, we skip sending the email.
-            if ($order->status !== $this->newStatus) {
-
-                $guard->markFailed(
-                    $this->orderId,
-                    $eventKey,
-                    'Order status changed before email processing.'
-                );
-
-                Log::info('Status email skipped: status changed', [
+            if (!$guard->claim($this->orderId, $eventKey)) {
+                Log::info('Status email skipped', [
                     'order_id' => $this->orderId,
-                    'expected_status' => $this->newStatus,
-                    'current_status' => $order->status,
+                    'status' => $this->newStatus,
                 ]);
 
                 return;
             }
 
-            Mail::to($order->user->email)->send(
-                new OrderStatusMail(order: $order)
-            );
+            try {
+                $order = Order::with('user')->findOrFail($this->orderId);
 
-            $guard->markSent($this->orderId, $eventKey);
+                if ($order->status !== $this->newStatus) {
+                    $guard->markFailed(
+                        $this->orderId,
+                        $eventKey,
+                        'Order status changed before email processing.'
+                    );
 
-            Log::info('Order status email sent successfully', [
-                'order_id' => $this->orderId,
-                'status' => $this->newStatus,
-            ]);
+                    Log::info('Status email skipped: status changed', [
+                        'order_id' => $this->orderId,
+                        'expected_status' => $this->newStatus,
+                        'current_status' => $order->status,
+                    ]);
 
-        } catch (Throwable $exception) {
+                    return;
+                }
 
-            $guard->markFailed(
-                $this->orderId,
-                $eventKey,
-                $exception->getMessage()
-            );
+                Mail::to($order->user->email)->send(
+                    new OrderStatusMail(order: $order)
+                );
 
-            throw $exception;
+                $guard->markSent($this->orderId, $eventKey);
+
+                Log::info('Order status email sent successfully', [
+                    'order_id' => $this->orderId,
+                    'status' => $this->newStatus,
+                ]);
+            } catch (Throwable $exception) {
+                $guard->markFailed(
+                    $this->orderId,
+                    $eventKey,
+                    $exception->getMessage()
+                );
+
+                throw $exception;
+            }
+        } finally {
+            Log::withoutContext();
         }
     }
 
     public function failed(Throwable $exception): void
     {
-        app(EmailDeliveryGuard::class)->markFailed(
-            $this->orderId,
-            'status:' . $this->newStatus,
-            $exception->getMessage()
-        );
-
-        Log::error('Order status email failed', [
-            'order_id' => $this->orderId,
-            'status' => $this->newStatus,
-            'error' => $exception->getMessage(),
+        Log::withContext([
+            'request_id' => $this->requestId,
         ]);
+
+        try {
+            app(EmailDeliveryGuard::class)->markFailed(
+                $this->orderId,
+                'status:' . $this->newStatus,
+                $exception->getMessage()
+            );
+
+            Log::error('Order status email failed', [
+                'order_id' => $this->orderId,
+                'status' => $this->newStatus,
+                'error' => $exception->getMessage(),
+            ]);
+        } finally {
+            Log::withoutContext();
+        }
     }
 }

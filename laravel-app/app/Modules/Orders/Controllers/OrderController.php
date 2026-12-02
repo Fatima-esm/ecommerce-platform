@@ -153,11 +153,14 @@ class OrderController extends Controller
         }
 
         try {
-            SendOrderConfirmationEmail::dispatch($order->id)
-                ->onConnection('rabbitmq')
-                ->onQueue('emails')
-                ->afterCommit();
-        } catch (\Throwable $e) {
+                $requestId = $request->attributes->get('request_id');
+
+                SendOrderConfirmationEmail::dispatch($order->id, $requestId)
+                    ->onConnection('rabbitmq')
+                    ->onQueue('emails')
+                    ->afterCommit();
+
+            } catch (\Throwable $e) {
             Log::warning('Failed to dispatch SendOrderConfirmationEmail to RabbitMQ', [
                 'order_id' => $order->id,
                 'error'    => $e->getMessage(),
@@ -170,6 +173,7 @@ class OrderController extends Controller
                 orderId: (int) $order->id,
                 status: (string) $order->status,
                 totalAmount: (float) $order->total_amount,
+                requestId: $requestId,
             ));
         } catch (\Throwable $e) {
             Log::warning('Failed to dispatch OrderCreated event', [
@@ -206,13 +210,14 @@ class OrderController extends Controller
 
         $from = $order->status;
         $order->update(['status' => 'cancelled']);
-
+        $requestId = $request->attributes->get('request_id');
         try {
             Event::dispatch(new OrderStatusChanged(
                 userId: (int) $order->user_id,
                 orderId: (int) $order->id,
                 from: $from,
-                to: 'cancelled'
+                to: 'cancelled',
+                requestId: $requestId,
             ));
         } catch (\Throwable $e) {
             Log::warning('Failed to dispatch OrderStatusChanged event on cancel', [
@@ -267,6 +272,7 @@ class OrderController extends Controller
         }
 
         $order->update(['status' => $newStatus]);
+        $requestId = $request->attributes->get('request_id');
 
         try {
             Event::dispatch(new OrderStatusChanged(
@@ -274,6 +280,7 @@ class OrderController extends Controller
                 orderId: (int) $order->id,
                 from: $currentStatus,
                 to: $newStatus,
+                requestId: $requestId,
             ));
         } catch (\Throwable $e) {
             Log::warning('Failed to dispatch OrderStatusChanged event', [
@@ -283,10 +290,11 @@ class OrderController extends Controller
         }
 
         try {
-            SendOrderStatusEmail::dispatch($order->id, $newStatus)
+            SendOrderStatusEmail::dispatch($order->id, $newStatus, $requestId)
                 ->onConnection('rabbitmq')
                 ->onQueue('emails')
                 ->afterCommit();
+                
         } catch (\Throwable $e) {
             Log::warning('Failed to dispatch SendOrderStatusEmail to RabbitMQ', [
                 'order_id' => $order->id,

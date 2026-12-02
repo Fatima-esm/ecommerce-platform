@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Modules\Orders\Events; // (عدّل المسار حسب هيكل موديولات مشروعك)
+namespace App\Modules\Orders\Events;
 
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Broadcasting\InteractsWithSockets;
@@ -20,15 +20,11 @@ class OrderCreated implements ShouldBroadcast, ShouldDispatchAfterCommit
         public int $orderId,
         public int $userId,
         public string $status,
-        public float $totalAmount,  
+        public float $totalAmount,
+        public ?string $requestId = null,
     ) {
-        
     }
 
-    /**
-     * certain channels that the event should broadcast on. In this case,
-     * we are broadcasting to a private channel for the specific order and a general admin channel.
-     */
     public function broadcastOn(): array
     {
         return [
@@ -37,18 +33,11 @@ class OrderCreated implements ShouldBroadcast, ShouldDispatchAfterCommit
         ];
     }
 
-    /**
-     * The name of the event when broadcasting. This is useful for front-end listeners to identify the event type.
-     */
     public function broadcastAs(): string
     {
         return 'order.created';
     }
 
-    /**
-     * The data that should be broadcast with the event.
-     * This is the payload that will be sent to the front-end listeners.
-     */
     public function broadcastWith(): array
     {
         return [
@@ -56,6 +45,7 @@ class OrderCreated implements ShouldBroadcast, ShouldDispatchAfterCommit
             'user_id' => $this->userId,
             'status' => $this->status,
             'total_amount' => $this->totalAmount,
+            'request_id' => $this->requestId,
         ];
     }
 }

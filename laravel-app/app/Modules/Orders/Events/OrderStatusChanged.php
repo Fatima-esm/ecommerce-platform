@@ -21,6 +21,7 @@ class OrderStatusChanged implements ShouldBroadcast, ShouldDispatchAfterCommit
         public int $orderId,
         public string $from,
         public string $to,
+        public ?string $requestId = null,
     ) {
     }
 
@@ -44,6 +45,7 @@ class OrderStatusChanged implements ShouldBroadcast, ShouldDispatchAfterCommit
             'user_id' => $this->userId,
             'from' => $this->from,
             'to' => $this->to,
+            'request_id' => $this->requestId,
         ];
     }
 }

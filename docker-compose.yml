@@ -160,7 +160,7 @@ services:
 
       LOG_CHANNEL: stack
       LOG_STACK: stderr
-
+      LOG_STDERR_FORMATTER: Monolog\Formatter\JsonFormatter
     depends_on:
       laravel-init:
         condition: service_completed_successfully
@@ -267,6 +267,8 @@ services:
       PUSHER_APP_CLUSTER: mt1
       LOG_CHANNEL: stack
       LOG_STACK: stderr
+      LOG_STDERR_FORMATTER: Monolog\Formatter\JsonFormatter
+
     depends_on:
       laravel-init:
         condition: service_completed_successfully
@@ -341,6 +343,35 @@ services:
       - prometheus
     restart: unless-stopped
 
+  loki:
+    image: grafana/loki:3.7.0
+    container_name: loki
+    command: -config.file=/etc/loki/loki-config.yml
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:latest
+    container_name: alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    ports:
+      - "127.0.0.1:12345:12345"
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on:
+      - loki
+    restart: unless-stopped
+
 volumes:
   laravel-db-data:
   inventory-db-data:
@@ -348,3 +379,5 @@ volumes:
   rabbitmq-data:
   prometheus-data:
   grafana-data:
+  loki-data:
+  alloy-data:
