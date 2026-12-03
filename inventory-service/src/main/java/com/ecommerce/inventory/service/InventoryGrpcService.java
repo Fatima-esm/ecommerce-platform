@@ -8,6 +8,7 @@ import com.ecommerce.inventory.grpc.GetStockRequest;
 import com.ecommerce.inventory.grpc.InventoryServiceGrpc;
 import com.ecommerce.inventory.grpc.ReleaseReply;
 import com.ecommerce.inventory.grpc.ReleaseRequest;
+import com.ecommerce.inventory.grpc.RequestIdServerInterceptor;
 import com.ecommerce.inventory.grpc.ReserveReply;
 import com.ecommerce.inventory.grpc.ReserveRequest;
 import com.ecommerce.inventory.grpc.SetStockReply;
@@ -18,7 +19,8 @@ import com.ecommerce.inventory.repository.StockRepository;
 import io.grpc.stub.StreamObserver;
 import net.devh.boot.grpc.server.service.GrpcService;
 import org.springframework.transaction.annotation.Transactional;
-
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,6 +35,8 @@ public class InventoryGrpcService extends InventoryServiceGrpc.InventoryServiceI
 
     private final StockRepository stockRepository;
     private final ReservationRepository reservationRepository;
+
+    private static final Logger log =LoggerFactory.getLogger(InventoryGrpcService.class);
 
     public InventoryGrpcService(StockRepository stockRepository,
                                 ReservationRepository reservationRepository) {
@@ -63,6 +67,11 @@ public class InventoryGrpcService extends InventoryServiceGrpc.InventoryServiceI
     @Transactional //all or nothing
     public void reserve(ReserveRequest request, StreamObserver<ReserveReply> responseObserver) {
 
+        log.info(
+                "Inventory reserve started request_id={} order_ref={}",
+                RequestIdServerInterceptor.getRequestId(),
+                request.getOrderRef()
+        );
         String orderRef = request.getOrderRef().trim();
         if (orderRef.isEmpty()) {
             send(responseObserver, reserveFailure("order_ref is required", new ArrayList<>()));
