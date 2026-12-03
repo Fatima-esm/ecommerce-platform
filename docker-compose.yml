@@ -124,7 +124,7 @@ services:
       INVENTORY_GRPC_TIMEOUT: 3
       PHP_CLI_SERVER_WORKERS: "4"
       QUEUE_CONNECTION: rabbitmq
-
+      RABBITMQ_WORKER: 'App\Infrastructure\Queue\TracingRabbitMQQueue'
       CACHE_STORE: redis
       REDIS_CLIENT: phpredis
       REDIS_HOST: redis
@@ -240,6 +240,7 @@ services:
       RABBITMQ_PASSWORD: shop
       RABBITMQ_VHOST: /
       RABBITMQ_QUEUE: emails
+      RABBITMQ_WORKER: 'App\Infrastructure\Queue\TracingRabbitMQQueue'
       MAIL_MAILER: "${MAIL_MAILER:-smtp}"
       MAIL_HOST: smtp.gmail.com
       MAIL_PORT: 587

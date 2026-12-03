@@ -7,6 +7,9 @@ use App\Services\Monitoring\PrometheusMetricsService;
 
 
 Route::get('/metrics', MetricsController::class);
+Route::get('/test-500', function () {
+    abort(503, '503 error:for alert testing');
+});
 
 require base_path('app/Modules/Users/Routes/api.php');
 require base_path('app/Modules/Products/Routes/api.php');
