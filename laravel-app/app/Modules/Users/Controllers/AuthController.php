@@ -9,6 +9,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Log;
 
 class AuthController extends Controller
 {
@@ -55,6 +56,11 @@ class AuthController extends Controller
         $credentials = $request->validate([
             'email'    => 'required|email',
             'password' => 'required|string',
+        ]);
+
+        Log::info('LOGIN_REDACTION_TEST', [
+            'email' => $request->input('email'),
+            'password' => $request->input('password'),
         ]);
 
         $user = User::where('email', $credentials['email'])->first();
