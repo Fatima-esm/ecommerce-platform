@@ -22,10 +22,10 @@ service InventoryService {
 
 message StockItem {
   int64 product_id = 1;   // Product ID
-  int32 quantity   = 2;   // Requested quantity  
+  int32 quantity   = 2;   // Requested quantity
 }
 
-// GetStock 
+// GetStock
 message GetStockRequest {
   int64 product_id = 1;
 }
@@ -35,7 +35,7 @@ message GetStockReply {
   int32 available = 2;    // Current available quantity
 }
 
-// Reserve 
+// Reserve
 message ReserveRequest {
   string order_ref = 1;           // Order reference (e.g., UUID) to make the operation idempotent
   repeated StockItem items = 2;   // List of products and quantities to reserve
@@ -54,7 +54,7 @@ message ReserveReply {
   repeated FailedItem failed_items = 3;  // Empty if reservation succeeds
 }
 
-// Release 
+// Release
 message ReleaseRequest {
   string order_ref = 1;   // The same reference used in Reserve
 }
@@ -64,7 +64,7 @@ message ReleaseReply {
   string message = 2;
 }
 
-// SetStock 
+// SetStock
 message SetStockRequest {
   int64 product_id = 1;
   int32 quantity   = 2;
