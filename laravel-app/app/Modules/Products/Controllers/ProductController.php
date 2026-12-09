@@ -8,26 +8,40 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Storage;
 use App\Services\InventoryGrpcClient;
+use Illuminate\Support\Facades\Cache;
+use App\Services\HttpEtagService;
 
 class ProductController extends Controller
 {
     // قائمة المنتجات مع Pagination + Filter
-    public function index(Request $request)
+    public function index(Request $request, HttpEtagService $httpEtagService)
     {
-        $query = Product::query();
+        $filters = [
+            'category' => $request->query('category'),
+            'search' => trim((string) $request->query('search', '')),
+            'page' => max(1, (int) $request->query('page', 1)),
+            'per_page' => 20,
+        ];
 
-        if ($request->filled('category')) {
-            $query->where('category', $request->category);
-        }
+        $cacheKey = 'products:index:' . md5(json_encode($filters));
 
-        if ($request->filled('search')) {
-            $term = addcslashes((string) $request->search, '\\%_');
-            $query->where('name', 'ilike', '%' . $term . '%');
-        }
+        $products = Cache::tags(['products'])->remember($cacheKey, now()->addSeconds(60),function () use ($filters) {
 
-        $products = $query->latest()->orderByDesc('id')->paginate(20);
+            $query = Product::query();
 
-        return response()->json($products);
+            if ($filters['category'] !== null && $filters['category'] !== '') {
+                $query->where('category', $filters['category']);
+            }
+
+            if ($filters['search'] !== '') {
+                $term = addcslashes($filters['search'],'\\%_');
+                $query->where('name','ilike','%' . $term . '%');
+            }
+
+                return $query->latest()->orderByDesc('id')->paginate($filters['per_page']);
+        });
+        
+        return $httpEtagService->respond($request, $products);
     }
 
     // تفاصيل منتج 
@@ -79,6 +93,7 @@ class ProductController extends Controller
         unset($data['image']);
 
         $product = Product::create($data);
+        Cache::tags(['products'])->flush();
 
         $initialStock = (int) $request->input('stock', 0);
 
@@ -122,6 +137,7 @@ class ProductController extends Controller
 
         unset($data['image']);
         $product->update($data);
+        Cache::tags(['products'])->flush();
 
         return response()->json([
             'message' => 'Product updated successfully',
@@ -137,6 +153,7 @@ class ProductController extends Controller
         }
 
         $product->delete();
+        Cache::tags(['products'])->flush();
 
         return response()->json(['message' => 'Product deleted successfully']);
     }

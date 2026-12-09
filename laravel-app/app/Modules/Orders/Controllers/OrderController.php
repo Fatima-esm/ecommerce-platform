@@ -9,7 +9,6 @@ use App\Modules\Orders\Events\OrderStatusChanged;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Models\OrderItem;
 use App\Modules\Products\Models\Product;
-use App\Modules\Products\Services\ProductCatalog;
 use App\Services\InventoryGrpcClient;
 use App\Support\ApiErrors;
 use App\Support\ApiResponse;
@@ -25,7 +24,6 @@ class OrderController extends Controller
 {
     public function __construct(
         private InventoryGrpcClient $inventory,
-        private ProductCatalog $catalog,
     ) {
     }
 
