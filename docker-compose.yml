@@ -17,6 +17,28 @@ services:
     ports:
       - "5432:5432"
   
+  laravel-db-replica:
+    image: postgres:16-alpine
+    container_name: laravel-db-replica
+    restart: unless-stopped
+
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      PRIMARY_HOST: laravel-db
+      PRIMARY_PORT: "5432"
+      REPLICATION_USER: ${REPLICATION_USER}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Set REPLICATION_PASSWORD in .env}
+
+    volumes:
+      - laravel-db-replica-data:/var/lib/postgresql/data
+      - ./scripts/replica-entrypoint.sh:/scripts/replica-entrypoint.sh:ro
+
+    depends_on:
+      laravel-db:
+        condition: service_healthy
+
+    entrypoint: ["/bin/sh", "/scripts/replica-entrypoint.sh"]
+    
   redis:
     image: redis:7-alpine
     container_name: redis
@@ -375,6 +397,7 @@ services:
 
 volumes:
   laravel-db-data:
+  laravel-db-replica-data:
   inventory-db-data:
   uploads:
   rabbitmq-data:

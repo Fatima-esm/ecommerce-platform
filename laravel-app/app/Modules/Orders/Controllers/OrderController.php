@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Cache;
 
 class OrderController extends Controller
 {
@@ -28,12 +29,42 @@ class OrderController extends Controller
     ) {
     }
 
+
     public function index(Request $request)
     {
-        $orders = Order::where('user_id', auth()->id())
+        $userId = $request->user()->id;
+
+        // Check whether this user recently created an order
+        $primaryReadKey = 'orders:primary-read:user:' . $userId;
+
+        $forcePrimary = Cache::get($primaryReadKey, false);
+
+        // Force all reads on this connection to use Primary
+        if ($forcePrimary) {
+            DB::connection('pgsql')->useWriteConnectionWhenReading();
+        }
+
+        $orders = Order::where('user_id', $userId)
             ->with('items.product')
             ->latest()
             ->paginate(10);
+
+        // Identify the database that served the read
+        $databaseInfo = DB::connection('pgsql')->selectOne("
+            SELECT
+                pg_is_in_recovery() AS is_replica,
+                current_setting('transaction_read_only') AS read_only
+        ");
+
+        // Log the result
+        Log::channel('read_after_write')->info('MY_ORDERS_READ_TEST', [
+            'user_id' => $userId,
+            'orders_count' => $orders->count(),
+            'order_ids' => $orders->getCollection()->pluck('id')->values()->all(),
+            'primary_read_window_active' => $forcePrimary,
+            'is_replica' => $databaseInfo->is_replica,
+            'read_only' => $databaseInfo->read_only,
+        ]);
 
         return ApiResponse::success($orders, 'Orders retrieved successfully');
     }
@@ -47,7 +78,7 @@ class OrderController extends Controller
                 'Only admin can access all orders'
             );
         }
-
+        //processing n+1 by eager loading 
         $query = Order::with(['user', 'items.product']);
 
         if ($request->filled('status')) {
@@ -65,6 +96,7 @@ class OrderController extends Controller
     public function show(Request $request, $id)
     {
         $user = $request->user();
+        //processing n+1 by eager loading
         $order = Order::with('items.product')->find($id);
 
         if (!$order) {
@@ -151,6 +183,36 @@ class OrderController extends Controller
 
             return ApiErrors::json(500, 'INTERNAL_ERROR', 'Failed to save order, stock released');
         }
+
+        // Keep this user's order reads on Primary for 15 seconds
+        Cache::put(
+            'orders:primary-read:user:' . $order->user_id,
+            true,
+            now()->addSeconds(15)
+        );
+
+        // READ-AFTER-WRITE TEST
+        $readBack = DB::connection('pgsql')
+            ->table('orders')
+            ->where('id', $order->id)
+            ->first(['id', 'status']);
+
+        $databaseInfo = DB::connection('pgsql')->selectOne("
+            SELECT
+                pg_is_in_recovery() AS is_replica,
+                current_setting('transaction_read_only') AS read_only
+        ");
+
+        Log::channel('read_after_write')->info('READ_AFTER_WRITE_TEST', [
+            'order_id' => $order->id,
+            'order_ref' => $order->order_ref,
+            'order_found' => $readBack !== null,
+            'read_status' => $readBack?->status,
+            'is_replica' => $databaseInfo->is_replica,
+            'read_only' => $databaseInfo->read_only,
+            'sticky_enabled' => config('database.connections.pgsql.sticky'),
+        ]);
+
 
         try {
                 $requestId = $request->attributes->get('request_id');

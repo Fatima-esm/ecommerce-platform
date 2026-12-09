@@ -7,6 +7,7 @@ use App\Support\ApiErrors;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Storage;
+use App\Services\InventoryGrpcClient;
 
 class ProductController extends Controller
 {
@@ -29,7 +30,7 @@ class ProductController extends Controller
         return response()->json($products);
     }
 
-    // تفاصيل منتج + الكمية من خدمة المستودع عبر gRPC + توفر المنتج
+    // تفاصيل منتج 
     public function show(int $product)
     {
         $model = Product::find($product);
@@ -39,7 +40,7 @@ class ProductController extends Controller
         }
 
         try {
-            $stock = app(\App\Services\InventoryGrpcClient::class)
+            $stock = app(InventoryGrpcClient::class)
                 ->getStock($model->id);
 
             $quantity = ($stock['found'] ?? false)
@@ -83,7 +84,7 @@ class ProductController extends Controller
 
         if ($initialStock > 0) {
             try {
-                app(\App\Services\InventoryGrpcClient::class)
+                app(InventoryGrpcClient::class)
                     ->setStock($product->id, $initialStock);
             } catch (\Throwable $e) {
                 return ApiErrors::json(
@@ -148,7 +149,7 @@ class ProductController extends Controller
         ]);
 
         try {
-            $reply = app(\App\Services\InventoryGrpcClient::class)
+            $reply = app(InventoryGrpcClient::class)
                 ->setStock($product->id, (int) $data['quantity']);
         } catch (\Throwable $e) {
             return ApiErrors::json(503, 'INVENTORY_UNAVAILABLE', 'Inventory service unavailable');

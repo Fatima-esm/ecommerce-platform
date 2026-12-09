@@ -57,6 +57,12 @@ return [
             'channels' => explode(',', (string) env('LOG_STACK', 'single')),
             'ignore_exceptions' => false,
         ],
+        
+        'read_after_write' => [
+            'driver' => 'single',
+            'path' => storage_path('logs/read-after-write.log'),
+            'level' => 'info',
+        ],
 
         'single' => [
             'driver' => 'single',
