@@ -1,105 +1,628 @@
-# منصة التجارة الإلكترونية — مشروع تطبيقات الإنترنت
+# E-Commerce Platform
 
-Laravel 12 (4 وحدات: Users / Products / Orders / Notifications) + خدمة مستودع Spring Boot (gRPC) + PostgreSQL + Redis، كلها بـ Docker.
+A containerized e-commerce platform built with Laravel 12, Spring Boot, gRPC, PostgreSQL, Redis, RabbitMQ, Nginx, and Prometheus/Grafana.
 
-## التشغيل
+## 1. Prerequisites
 
-```bash
+- Docker Desktop
+- Git
+- Java 17+ and Maven (for local inventory-service development)
+- Apache JMeter (for load testing)
+
+## 2. Clone and Start
+
+```powershell
+git clone https://github.com/Fatima-esm/ecommerce-platform.git
+cd ecommerce-platform
+```
+
+Create the Laravel environment file if it does not exist:
+
+```powershell
+Copy-Item laravel-app/.env.example laravel-app/.env
+```
+
+Validate Docker Compose configuration:
+
+```powershell
+docker compose config -q
+```
+
+Build and start the services:
+
+```powershell
 docker compose up -d --build
-# Laravel يثبّت الحزم وينفّذ الهجرات ويزرع حساب المسؤول تلقائياً (docker-entrypoint.sh)
-docker compose logs -f laravel      # انتظر حتى يظهر "Server running"
 ```
 
-- API: `http://localhost:8088/api/v1`
-- المسؤول: `admin@shop.local` / `Admin12345`
-- التوثيق: `docs/ecommerce-platform.postman_collection.json` (استوردها في Postman؛ فيها اختبارات تلقائية لكل طلب)
+Check running containers:
 
-## المتطلب الثالث: الأداء والتخزين المؤقت
-
-كل تحسين له مفتاح مستقل في `docker-compose.yml` (لقياس "قبل/بعد" كل واحد على حدة):
-
-| المتغير | التحسين |
-|---|---|
-| (فهرس الهجرة `2026_11_10_000001`) | فهارس مبنية على نتائج EXPLAIN |
-| `PERF_CACHE` | Redis لبيانات المنتجات وقوائمها |
-| `PERF_ETAG` | ETag + ردّ 304 |
-| `PERF_READ_REPLICA` | القراءة من نسخة القراءة + ضمان "اقرأ ما كتبته" |
-| `PERF_DEBUG_HEADERS` | رؤوس `X-DB-Queries` / `X-DB-Served-By` / `X-Cache` (أوقفها أثناء اختبار الحمل) |
-
-### 1) بيانات وهمية كبيرة
-
-```bash
-# Laravel: 5,000 مستخدم + 200,000 منتج + 300,000 طلب + ~900,000 صنف (≈ 20 ثانية)
-docker compose exec -e PERF_READ_REPLICA=false laravel php artisan db:seed --class=PerformanceSeeder --force
-
-# المستودع: كمية لكل منتج (وإلا سيفشل إنشاء الطلبات على هذه المنتجات)
-docker compose exec -T inventory-db psql -U inventory -d inventory -c \
-  "INSERT INTO stocks (product_id, quantity) SELECT g, 1000000 FROM generate_series(1,200000) g ON CONFLICT (product_id) DO NOTHING"
+```powershell
+docker compose ps
 ```
 
-مستخدمو الاختبار: `user1@perf.test` … `user5000@perf.test` وكلمة المرور `Password123!`.
+Check initialization logs:
 
-### 2) تحليل الاستعلامات (EXPLAIN) والفهارس
-
-```bash
-docker compose exec -e PERF_READ_REPLICA=false laravel php artisan migrate:rollback --step=1 --force   # بدون فهارس
-docker compose exec -e PERF_READ_REPLICA=false laravel php artisan perf:explain  > results/explain_before.txt
-docker compose exec -e PERF_READ_REPLICA=false laravel php artisan migrate --force                      # إضافة الفهارس
-docker compose exec -e PERF_READ_REPLICA=false laravel php artisan perf:explain  > results/explain_after.txt
+```powershell
+docker compose logs laravel-init
 ```
 
-(`--full` يطبع الخطة كاملة.) كشف N+1: رأس `X-DB-Queries` يعرض عدد الاستعلامات لكل طلب، وأي تحميل كسول لعلاقة يُسجَّل في `storage/logs` كـ `N+1: lazy loading detected`.
+**Application:** http://localhost:8088
 
-### 3) اختبار الحمل (k6)
+## 3. Services and Ports
 
-```bash
-# خط الأساس: بدون فهارس وبدون أي تحسين
-docker compose exec -e PERF_READ_REPLICA=false laravel php artisan migrate:rollback --step=1 --force
-PERF_CACHE=false PERF_ETAG=false PERF_READ_REPLICA=false PERF_DEBUG_HEADERS=false APP_DEBUG=false docker compose up -d laravel
-docker run --rm -i --network host -v "$PWD/loadtest:/loadtest" -v "$PWD/results:/results" -e LABEL=1_baseline \
-  grafana/k6 run /loadtest/read-test.js
+| Service | Port |
+|---|---:|
+| Nginx / Laravel API | 8088 |
+| PostgreSQL Primary | 5432 |
+| Inventory PostgreSQL | 5433 |
+| RabbitMQ Management | 15672 |
+| Soketi WebSocket | 6001 |
+| Soketi Metrics | 9601 |
+| Adminer | 8089 |
+| Prometheus | 9091 |
+| Grafana | 3000 |
+| Loki | 3100 |
+| Grafana Alloy | 12345 |
 
-# + الفهارس
-docker compose exec -e PERF_READ_REPLICA=false laravel php artisan migrate --force
-# نفس أمر k6 أعلاه مع -e LABEL=2_indexes
-# + Redis
-PERF_CACHE=true PERF_ETAG=false PERF_READ_REPLICA=false PERF_DEBUG_HEADERS=false APP_DEBUG=false docker compose up -d laravel
-# نفس أمر k6 أعلاه مع -e LABEL=3_redis
-# + ETag (العميل يرسل If-None-Match)
-PERF_CACHE=true PERF_ETAG=true ... docker compose up -d laravel
-# نفس أمر k6 أعلاه مع -e LABEL=4_etag -e USE_ETAG=true
-# + نسخة القراءة
-PERF_CACHE=true PERF_ETAG=true PERF_READ_REPLICA=true ... docker compose up -d laravel
-# نفس أمر k6 أعلاه مع -e LABEL=5_replica -e USE_ETAG=true
+## 4. PostgreSQL Replication
+
+Start the read replica:
+
+```powershell
+docker compose up -d laravel-db-replica
 ```
 
-على Windows استبدل `--network host` بـ `-e BASE=http://host.docker.internal:8088/api/v1`. المتغيرات: `VUS` (30) و`DURATION` (30s).
-الناتج: جدول p50/p95/p99 لكل نوع طلب (قائمة، تفاصيل، بحث، طلباتي) + عدد ردود 304.
+Check replica logs:
 
-### 4) اختبار الصحة: "تعديل المنتج يظهر فوراً"
-
-شغّله والتحسينات كلها مفعّلة:
-
-```bash
-docker run --rm -i --network host -v "$PWD/loadtest:/loadtest" grafana/k6 run /loadtest/freshness-test.js
+```powershell
+docker compose logs --tail=100 laravel-db-replica
 ```
 
-يتحقق (بتكرار) من: المنتج الجديد يظهر في القائمة فوراً، السعر المعدّل يظهر في التفاصيل والقائمة فوراً، الزبون يرى طلبه الجديد فوراً، الكمية حيّة (تنقص بعد الطلب)، والمحذوف يعطي 404.
+### Check the primary
 
-### مراقبة نسخة القراءة
-
-```bash
-docker compose exec laravel-db psql -U shop -d shop -c "select client_addr, state, replay_lag from pg_stat_replication"
-docker compose exec laravel-db-replica psql -U shop -d shop -c "select pg_is_in_recovery()"   # t
+```powershell
+docker compose exec laravel-db psql -U shop -d shop
 ```
 
-لمحاكاة تأخر كبير: `select pg_wal_replay_pause();` على النسخة، ثم `pg_wal_replay_resume();`.
+Run:
 
-## ما تغيّر عن النسخة السابقة (إصلاحات المتطلبين 1 و 2)
+```sql
+SELECT pg_is_in_recovery();
+SHOW wal_level;
 
-- وحدة الإشعارات كانت معطّلة (ملف الـ Provider خاطئ => لا جدول => 500). أُصلحت.
-- 403 الخاص بالمسؤول صار بصيغة الأخطاء الموحدة؛ و`/products/abc` يعطي 404 بدل 500.
-- endpoint جديد لإدارة المخزون: `PUT /api/v1/admin/products/{id}/stock`.
-- وحدة الطلبات لم تعد تستعلم جدول المنتجات مباشرة (تمر عبر `ProductCatalog`) وأُزيلت N+1 من إنشاء الطلب.
-- `docker compose up` يعمل من نسخة نظيفة (entrypoint: composer install + migrate + seed).
-- ملف Postman كان فارغاً؛ أُنشئ.
+SELECT application_name, state, sync_state
+FROM pg_stat_replication;
+```
+
+Expected:
+- `pg_is_in_recovery()` = `false`
+- Replication state = `streaming`
+
+### Check the replica
+
+```powershell
+docker compose exec laravel-db-replica psql -U shop -d shop
+```
+
+Run:
+
+```sql
+SELECT pg_is_in_recovery();
+SHOW transaction_read_only;
+
+SELECT status, sender_host
+FROM pg_stat_wal_receiver;
+```
+
+Expected:
+- `pg_is_in_recovery()` = `true`
+- `transaction_read_only` = `on`
+- WAL receiver status = `streaming`
+
+### Test replication
+
+On the primary:
+
+```sql
+CREATE TABLE replication_probe (
+    id BIGSERIAL PRIMARY KEY,
+    message TEXT
+);
+
+INSERT INTO replication_probe (message)
+VALUES ('Replication test');
+```
+
+On the replica:
+
+```sql
+SELECT * FROM replication_probe;
+```
+
+The inserted record should appear on the replica.
+
+Clean up on the primary:
+
+```sql
+DROP TABLE replication_probe;
+```
+
+### Test replica restart
+
+```powershell
+docker compose restart laravel-db-replica
+docker compose logs --tail=100 laravel-db-replica
+```
+
+Repeat the replica checks and confirm that the WAL receiver returns to `streaming`.
+
+## 5. Laravel Read/Write Database Routing
+
+Open Tinker:
+
+```powershell
+docker compose exec laravel php artisan tinker
+```
+
+Check configured database hosts:
+
+```php
+config('database.connections.pgsql.read.host');
+config('database.connections.pgsql.write.host');
+config('database.connections.pgsql.sticky');
+```
+
+Check the read connection:
+
+```php
+DB::selectOne("SELECT pg_is_in_recovery() AS is_replica");
+```
+
+Expected when routed to the replica:
+
+```text
+is_replica = true
+```
+
+Check the write connection:
+
+```php
+DB::selectFromWriteConnection(
+    "SELECT pg_is_in_recovery() AS is_replica"
+);
+```
+
+Expected:
+
+```text
+is_replica = false
+```
+
+`sticky` keeps subsequent reads on the write connection after a write within the same request.
+
+## 6. Database Indexes
+
+Connect to the primary:
+
+```powershell
+docker compose exec laravel-db psql -U shop -d shop
+```
+
+List all indexes:
+
+```sql
+SELECT tablename, indexname, indexdef
+FROM pg_indexes
+WHERE schemaname = 'public'
+ORDER BY tablename, indexname;
+```
+
+Inspect product indexes:
+
+```sql
+SELECT indexname, indexdef
+FROM pg_indexes
+WHERE tablename = 'products';
+```
+
+Check index usage:
+
+```sql
+SELECT
+    relname AS table_name,
+    indexrelname AS index_name,
+    idx_scan,
+    idx_tup_read,
+    idx_tup_fetch
+FROM pg_stat_user_indexes
+ORDER BY idx_scan DESC;
+```
+
+Analyze product queries:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM products
+WHERE category = 'Electronics';
+```
+
+Analyze product name search:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM products
+WHERE name ILIKE '%phone%';
+```
+
+Refresh query planner statistics:
+
+```sql
+ANALYZE products;
+```
+
+Compare execution time and scan type before and after any index changes.
+
+## 7. Redis Cache
+
+Check Redis:
+
+```powershell
+docker compose exec redis redis-cli PING
+```
+
+Expected:
+
+```text
+PONG
+```
+
+Inspect Redis statistics:
+
+```powershell
+docker compose exec redis redis-cli INFO keyspace
+```
+
+Inspect product cache keys:
+
+```powershell
+docker compose exec redis redis-cli SCAN 0 MATCH "*products*" COUNT 100
+```
+
+Open Laravel Tinker:
+
+```powershell
+docker compose exec laravel php artisan tinker
+```
+
+Check cache configuration:
+
+```php
+config('cache.default');
+```
+
+Test shared cache:
+
+```php
+Cache::tags(['products'])->put(
+    'diagnostic:products-cache-test',
+    'redis-works',
+    60
+);
+
+Cache::tags(['products'])->get(
+    'diagnostic:products-cache-test'
+);
+```
+
+Expected:
+
+```text
+redis-works
+```
+
+### Test cache across Laravel replicas
+
+Write from one replica:
+
+```php
+Cache::put('replica-test', 'shared-value', 120);
+```
+
+Read from another replica:
+
+```php
+Cache::get('replica-test');
+```
+
+Expected:
+
+```text
+shared-value
+```
+
+Repeat with the third replica to verify shared Redis storage.
+
+## 8. Inventory gRPC Service
+
+Build locally:
+
+```powershell
+cd inventory-service
+mvn clean compile
+```
+
+Expected:
+
+```text
+BUILD SUCCESS
+```
+
+Generated source directories:
+
+```text
+target/generated-sources/protobuf/java
+target/generated-sources/protobuf/grpc-java
+```
+
+Return to the project root and rebuild the service:
+
+```powershell
+cd ..
+docker compose up -d --build inventory
+```
+
+Inspect logs:
+
+```powershell
+docker compose logs -f inventory
+```
+
+The inventory service listens on internal gRPC port `9090`.
+
+## 9. RabbitMQ and Workers
+
+Open RabbitMQ Management:
+
+http://localhost:15672
+
+Check worker containers:
+
+```powershell
+docker compose ps worker
+```
+
+Inspect worker logs:
+
+```powershell
+docker compose logs --tail=100 worker
+```
+
+Follow worker activity:
+
+```powershell
+docker compose logs -f worker
+```
+
+Trigger an operation that dispatches an email or broadcast job, then verify that the workers process the queued jobs.
+
+## 10. Soketi and Real-Time Events
+
+WebSocket endpoint:
+
+http://localhost:6001
+
+Metrics endpoint:
+
+http://localhost:9601
+
+Inspect logs:
+
+```powershell
+docker compose logs -f soketi
+```
+
+Test:
+1. Open a customer session.
+2. Open an administrator session separately.
+3. Subscribe to the relevant private channels.
+4. Create or update an order.
+5. Verify that authorized clients receive the event.
+
+## 11. Prometheus and Grafana
+
+Open Prometheus:
+
+http://localhost:9091
+
+Check scrape targets:
+
+http://localhost:9091/targets
+
+All configured healthy targets should show `UP`.
+
+Open Grafana:
+
+http://localhost:3000
+
+Prometheus data source:
+
+```text
+http://prometheus:9090
+```
+
+Loki data source:
+
+```text
+http://loki:3100
+```
+
+Check monitoring logs:
+
+```powershell
+docker compose logs --tail=100 prometheus
+docker compose logs --tail=100 grafana
+docker compose logs --tail=100 loki
+docker compose logs --tail=100 alloy
+```
+
+Check Loki readiness:
+
+```powershell
+docker compose exec loki wget -qO- http://localhost:3100/ready
+```
+
+Alloy interface:
+
+http://localhost:12345
+
+## 12. Laravel Metrics Endpoint
+
+The application exposes `/api/metrics` for Prometheus scraping.
+
+Check the endpoint through the public Nginx entry point:
+
+```powershell
+curl.exe -i http://localhost:8088/api/metrics
+```
+
+The public route should be blocked by the Nginx configuration. Prometheus scrapes the Laravel containers directly through the internal Docker network.
+
+## 13. ETag Conditional Requests
+
+First request:
+
+```powershell
+curl.exe -i http://localhost:8088/api/v1/products
+```
+
+Copy the returned `ETag` value.
+
+Create a header file:
+
+```powershell
+$hash = 'YOUR_ETAG_VALUE'
+
+Set-Content -Path .\etag-header.txt `
+    -Value "If-None-Match: `"$hash`"" `
+    -NoNewline
+```
+
+Send the conditional request:
+
+```powershell
+curl.exe -i -H "@etag-header.txt" `
+    http://localhost:8088/api/v1/products
+```
+
+Expected:
+- Matching ETag: `304 Not Modified`
+- Different ETag: `200 OK`
+
+## 14. Load Testing with Apache JMeter
+
+Test endpoint:
+
+```text
+GET http://localhost:8088/api/v1/products
+```
+
+Suggested test configuration:
+
+- Thread Group: configure virtual users.
+- Ramp-up: configure gradual user arrival.
+- Loop Count or Duration: define the test period.
+- HTTP Request: `GET /api/v1/products`.
+- Listener: Summary Report or Aggregate Report.
+
+Record:
+
+- Average response time.
+- Median response time.
+- 90th, 95th, and 99th percentiles.
+- Throughput.
+- Error percentage.
+
+Monitor container resources during the test:
+
+```powershell
+docker stats
+```
+
+Compare results before and after performance optimizations using the same workload.
+
+## 15. Useful Docker Commands
+
+Check services:
+
+```powershell
+docker compose ps
+```
+
+Start services:
+
+```powershell
+docker compose up -d
+```
+
+Rebuild services:
+
+```powershell
+docker compose up -d --build
+```
+
+Restart a service:
+
+```powershell
+docker compose restart laravel
+```
+
+Follow logs:
+
+```powershell
+docker compose logs -f laravel
+```
+
+Clear Laravel configuration cache:
+
+```powershell
+docker compose exec laravel php artisan config:clear
+```
+
+Rebuild Laravel configuration cache:
+
+```powershell
+docker compose exec laravel php artisan config:cache
+```
+
+Check resource usage:
+
+```powershell
+docker stats
+```
+
+Stop containers without deleting persistent volumes:
+
+```powershell
+docker compose stop
+```
+
+**Important:** Do not use `docker compose down -v` or remove database volumes unless you intentionally want to delete persistent database data.
+
+## 16. Main Features
+
+- Laravel REST API with authorization.
+- Spring Boot inventory microservice using gRPC.
+- PostgreSQL primary/replica streaming replication.
+- Laravel read/write database routing.
+- Redis shared caching.
+- Database index inspection and query-plan analysis.
+- RabbitMQ background jobs.
+- Soketi real-time broadcasting.
+- Nginx load balancing across Laravel replicas.
+- HTTP ETag conditional requests.
+- Prometheus metrics collection.
+- Grafana dashboards.
+- Loki centralized logs and Grafana Alloy collection.
+- Apache JMeter load testing.

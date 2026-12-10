@@ -1,5 +1,6 @@
 D:\InternetApplications\project\inventory-service\src\main\java\com\ecommerce\inventory\entity\Reservation.java
 D:\InternetApplications\project\inventory-service\src\main\java\com\ecommerce\inventory\entity\Stock.java
+D:\InternetApplications\project\inventory-service\src\main\java\com\ecommerce\inventory\grpc\RequestIdServerInterceptor.java
 D:\InternetApplications\project\inventory-service\src\main\java\com\ecommerce\inventory\InventoryApplication.java
 D:\InternetApplications\project\inventory-service\src\main\java\com\ecommerce\inventory\repository\ReservationRepository.java
 D:\InternetApplications\project\inventory-service\src\main\java\com\ecommerce\inventory\repository\StockRepository.java
